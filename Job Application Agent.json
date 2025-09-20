@@ -1,0 +1,439 @@
+{
+  "name": "Job Application Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "resource": "messageAttachment",
+        "operation": "get",
+        "messageId": {
+          "__rl": true,
+          "value": "AAMkADM0YzRhOTFkLWRmOWEtNDkyMS04ODVhLTE5ZDBjNDllZGEzNgBGAAAAAABxx_L6HeoiS4GjutOTfSwBBwDqwHgMyg9ISJQNtY2VnCbMAAAAAAEMAADqwHgMyg9ISJQNtY2VnCbMAAIlNp3VAAA=",
+          "mode": "list",
+          "cachedResultName": "test",
+          "cachedResultUrl": "https://outlook.office365.com/owa/?ItemID=AAMkADM0YzRhOTFkLWRmOWEtNDkyMS04ODVhLTE5ZDBjNDllZGEzNgBGAAAAAABxx%2BL6HeoiS4GjutOTfSwBBwDqwHgMyg9ISJQNtY2VnCbMAAAAAAEMAADqwHgMyg9ISJQNtY2VnCbMAAIlNp3VAAA%3D&exvsurl=1&viewmodel=ReadMessageItem"
+        },
+        "attachmentId": {
+          "__rl": true,
+          "value": "AAMkADM0YzRhOTFkLWRmOWEtNDkyMS04ODVhLTE5ZDBjNDllZGEzNgBGAAAAAABxx_L6HeoiS4GjutOTfSwBBwDqwHgMyg9ISJQNtY2VnCbMAAAAAAEMAADqwHgMyg9ISJQNtY2VnCbMAAIlNp3VAAABEgAQAF7gaO6FF_5JpHoOAdxpGMA=",
+          "mode": "list",
+          "cachedResultName": "Gregory Ricardo Koopman.pdf"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        224,
+        -640
+      ],
+      "id": "a4d330fb-8066-4dad-80c9-106fbeec1e6f",
+      "name": "Get an attachment",
+      "webhookId": "68d75086-4744-46e3-af31-7bd78013d29e",
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "8DQOsa5fY244K6L5",
+          "name": "Microsoft Outlook account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "hasAttachments": true
+        },
+        "options": {
+          "downloadAttachments": false
+        }
+      },
+      "type": "n8n-nodes-base.microsoftOutlookTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -640
+      ],
+      "id": "aade3b28-f3a4-4589-bb58-af8aab8c8e1b",
+      "name": "Applications - Microsoft Outlook Trigger",
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "8DQOsa5fY244K6L5",
+          "name": "Microsoft Outlook account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-3.5-turbo\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Extract resume data and return ONLY valid JSON.\"\n    },\n    {\n      \"role\": \"user\", \n      \"content\": \"From this resume, extract: skills (array), years_experience (number), education_level (string), job_titles (array), email (string). Resume: {{$json.attachment_text}}\"\n    }\n  ],\n  \"max_tokens\": 400,\n  \"temperature\": 0\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        -640
+      ],
+      "id": "bfdb7de4-a978-4a4b-93fa-93173f95b910",
+      "name": "Resume Analysis & Scoring -HTTP Request",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "aj7pXeLFRnvb4072",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse OpenAI response and clean data\nconst openaiResponse = items[0].json;\nconst content = openaiResponse.choices[0].message.content;\n\n// Parse JSON response from OpenAI\nlet parsedData;\ntry {\n  parsedData = JSON.parse(content);\n} catch (error) {\n  // Fallback if parsing fails\n  parsedData = {\n    skills: [],\n    years_experience: 0,\n    education_level: \"Unknown\",\n    job_titles: [],\n    email: \"unknown@email.com\"\n  };\n}\n\n// Add original email data\nconst originalEmail = items[0].json;\nparsedData.applicant_email = originalEmail.from;\nparsedData.application_date = new Date().toISOString();\nparsedData.subject = originalEmail.subject;\n\nreturn [{ json: parsedData }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        -640
+      ],
+      "id": "21e4a033-6aad-4209-ae36-b321532b9c8c",
+      "name": "Resume Parser - Code"
+    },
+    {
+      "parameters": {
+        "jsCode": "let score = 0;\nconst candidate = items[0].json;\n\n// Experience scoring (max 40 points)\nconst experience = candidate.years_experience || 0;\nif (experience >= 5) score += 40;\nelse if (experience >= 3) score += 30;\nelse if (experience >= 1) score += 20;\nelse score += 10;\n\n// Skills scoring (max 30 points)\nconst requiredSkills = [\"JavaScript\", \"Python\", \"React\", \"Node.js\", \"SQL\"];\nconst candidateSkills = candidate.skills || [];\nconst matchingSkills = candidateSkills.filter(skill => \n  requiredSkills.some(req => skill.toLowerCase().includes(req.toLowerCase()))\n);\nscore += Math.min(matchingSkills.length * 10, 30);\n\n// Education scoring (max 30 points)\nconst education = (candidate.education_level || \"\").toLowerCase();\nif (education.includes(\"phd\") || education.includes(\"doctorate\")) score += 30;\nelse if (education.includes(\"master\")) score += 25;\nelse if (education.includes(\"bachelor\")) score += 20;\nelse score += 10;\n\n// Add final score to candidate data\ncandidate.total_score = score;\ncandidate.qualification_status = score >= 70 ? \"Qualified\" : \"Not Qualified\";\n\nreturn [{ json: candidate }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -640
+      ],
+      "id": "ea5a7db2-9bc1-4ced-806a-2a051bd8b2f3",
+      "name": "Candidate Scorer - Code"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "84de1012-a6a2-4846-a585-e52cded48def",
+              "leftValue": "Score >= 70 (Qualified)",
+              "rightValue": "70",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        -640
+      ],
+      "id": "83411fba-1c34-4485-9de2-0007e55e9c30",
+      "name": "Qualification Check - If"
+    },
+    {
+      "parameters": {
+        "resource": "worksheet",
+        "workbook": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.microsoftExcel",
+      "typeVersion": 2.1,
+      "position": [
+        1344,
+        -736
+      ],
+      "id": "1c6ff883-2853-4509-b990-c2f1fdc11db2",
+      "name": "MS Excel Sheet (Qualified Path) - Append rows to table",
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "uipTaGccZvKPfP2R",
+          "name": "Microsoft Excel account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toRecipients": "={{$json.applicant_email}}",
+        "subject": "Interview Invitation ",
+        "bodyContent": "=Dear {{$json.candidate_name}},\n\nThank you for your application. Based on your qualifications (Score: {{$json.total_score}}/100), we'd like to schedule an interview.\n\nPlease reply with your availability for next week.\n\nBest regards,\nHR Team",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        -736
+      ],
+      "id": "59752d3b-0f0a-4274-855e-2de19ab098ff",
+      "name": "Send a message",
+      "webhookId": "cfaffa73-2587-4728-a02d-c29b59a7727d",
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "8DQOsa5fY244K6L5",
+          "name": "Microsoft Outlook account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendarId": {
+          "__rl": true,
+          "value": "AAMkADM0YzRhOTFkLWRmOWEtNDkyMS04ODVhLTE5ZDBjNDllZGEzNgBGAAAAAABxx_L6HeoiS4GjutOTfSwBBwDqwHgMyg9ISJQNtY2VnCbMAAAAAAEGAADqwHgMyg9ISJQNtY2VnCbMAAAAAHjEAAA=",
+          "mode": "list",
+          "cachedResultName": "Calendar"
+        },
+        "subject": "Interview - {{$json.applicant_email}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -736
+      ],
+      "id": "56cda3ec-592f-4b22-a612-f7dccd7eddf0",
+      "name": "Create an event",
+      "webhookId": "3dd618d2-5543-4fa9-9182-60fc177916df",
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "8DQOsa5fY244K6L5",
+          "name": "Microsoft Outlook account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "addTable",
+        "workbook": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "worksheet": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        }
+      },
+      "type": "n8n-nodes-base.microsoftExcel",
+      "typeVersion": 2.1,
+      "position": [
+        1344,
+        -480
+      ],
+      "id": "37d71719-40a3-4837-8e37-3b2f11430955",
+      "name": "Google Sheets (Unqualified Path) - Append rows to table",
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "uipTaGccZvKPfP2R",
+          "name": "Microsoft Excel account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toRecipients": "={{$json.applicant_email}}",
+        "subject": "Application Status Update",
+        "bodyContent": "=Dear {{$json.candidate_name}},\n\nThank you for your interest in our position. While your background is impressive, we've decided to move forward with other candidates who more closely match our current requirements.\n\nWe'll keep your information on file for future opportunities.\n\nBest regards,\nHR Team",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -480
+      ],
+      "id": "d85b2fb7-050f-42c4-81e1-7960882126f5",
+      "name": "Send a message1",
+      "webhookId": "a770dbe3-2661-4007-ae02-edf38a93dc58",
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "8DQOsa5fY244K6L5",
+          "name": "Microsoft Outlook account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2016,
+        -640
+      ],
+      "id": "6bcb6987-7438-4921-b6d1-6d1a29750f0b",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Applications - Microsoft Outlook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get an attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get an attachment": {
+      "main": [
+        [
+          {
+            "node": "Resume Analysis & Scoring -HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Analysis & Scoring -HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Resume Parser - Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Parser - Code": {
+      "main": [
+        [
+          {
+            "node": "Candidate Scorer - Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Candidate Scorer - Code": {
+      "main": [
+        [
+          {
+            "node": "Qualification Check - If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualification Check - If": {
+      "main": [
+        [
+          {
+            "node": "MS Excel Sheet (Qualified Path) - Append rows to table",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets (Unqualified Path) - Append rows to table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MS Excel Sheet (Qualified Path) - Append rows to table": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Create an event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets (Unqualified Path) - Append rows to table": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Create an event": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "bea1a853-0638-4cc6-b073-2163f873330a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ae9d420ed6486d54da35c2a5ed0f3f36bb07a9a0bf42ac15b0d3ebd85c98ecac"
+  },
+  "id": "B91mvkzcNFY7zJii",
+  "tags": []
+}
